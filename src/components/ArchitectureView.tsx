@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
 import { Download } from "lucide-react";
 import type { TrainedCreditSuite } from "../ml/creditModel";
+import { downloadMiniProjectReportPdf } from "../utils/generateReportPdf";
 
 interface ArchitectureViewProps {
   suite: TrainedCreditSuite;
@@ -56,46 +57,31 @@ const VIVA_POINTS = [
 export const ArchitectureView: React.FC<ArchitectureViewProps> = ({
   suite,
 }) => {
+  const [studentName, setStudentName] = useState("");
+  const [rollNo, setRollNo] = useState("");
+  const [coordinatorName, setCoordinatorName] = useState("");
+  const [coordinatorDesignation, setCoordinatorDesignation] = useState("");
+  const [supervisorName, setSupervisorName] = useState("");
+  const [institutionName, setInstitutionName] = useState("");
+  const [departmentName, setDepartmentName] = useState("");
+  const [reportMonthYear, setReportMonthYear] = useState("November, 2026");
+
   const total = suite.dataset.length;
   const defaults = suite.dataset.filter((r) => r.defaulted === 1).length;
   const nonDefaults = total - defaults;
   const rf = suite.evaluations.random_forest;
-  const lr = suite.evaluations.logistic_regression;
 
-  const handleDownloadSynopsis = () => {
-    const text = `PROJECT SYNOPSIS — CSE 7th Semester Mini Project
-============================================================
-Title: CrediRisk — AI-Powered Credit Risk & Loan Delinquency Prediction System
-Submitted by: Arif Mohammad (CSE, Semester 7)
-Domain: Machine Learning, Data Analytics & Generative AI
-
-1. PROBLEM STATEMENT
-Financial institutions and everyday borrowers lack transparent tools that both predict loan default risk accurately and explain actionable steps to qualify for approval and clear debt faster.
-
-2. OBJECTIVES
-- Perform Exploratory Data Analysis (EDA) and Z-score preprocessing on structured loan records.
-- Train and benchmark Logistic Regression and Random Forest models using an 80/20 stratified split.
-- Provide counterfactual guidance ("How to Achieve Loan Approval") and an accelerated EMI payoff simulator.
-- Generate plain-language underwriting and collections briefs using Gemini AI.
-
-3. DATASET & PREPROCESSING SUMMARY
-- Active Records: ${total} (${nonDefaults} Non-Default, ${defaults} Default)
-- Train / Holdout Split: ${rf.trainCount} Training / ${rf.testCount} Testing
-- Features (8): Credit Score, Debt-to-Income Ratio, Past Delinquencies, Credit Utilization, Loan-to-Income Ratio, Employment Tenure, Annual Income, Loan Amount.
-- Class Balancing: ${suite.classBalanced ? "Enabled (Inverse Class Frequency Weighting)" : "Standard Unweighted"}
-
-4. LIVE BENCHMARK RESULTS (Holdout Test Set)
-- Random Forest Ensemble: Accuracy ${(rf.accuracy * 100).toFixed(1)}%, Precision ${(rf.precision * 100).toFixed(1)}%, Recall ${(rf.recall * 100).toFixed(1)}%, F1 ${(rf.f1Score * 100).toFixed(1)}%, ROC-AUC ${rf.rocAuc.toFixed(3)}
-- Logistic Regression:    Accuracy ${(lr.accuracy * 100).toFixed(1)}%, Precision ${(lr.precision * 100).toFixed(1)}%, Recall ${(lr.recall * 100).toFixed(1)}%, F1 ${(lr.f1Score * 100).toFixed(1)}%, ROC-AUC ${lr.rocAuc.toFixed(3)}
-`;
-
-    const blob = new Blob([text], { type: "text/plain;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "CrediRisk_Project_Synopsis.txt";
-    link.click();
-    URL.revokeObjectURL(url);
+  const handleDownloadPdf = () => {
+    downloadMiniProjectReportPdf(suite, {
+      studentName,
+      rollNo,
+      coordinatorName,
+      coordinatorDesignation,
+      supervisorName,
+      institutionName,
+      departmentName,
+      reportMonthYear,
+    });
   };
 
   return (
@@ -103,22 +89,149 @@ Financial institutions and everyday borrowers lack transparent tools that both p
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-semibold text-slate-900 tracking-tight">
-            Project Synopsis, Architecture & Viva Reference
+            Project Report Builder, Architecture & Viva Reference
           </h2>
           <p className="text-sm text-slate-600 mt-0.5">
-            Arif Mohammad · CSE Sem 7 Mini Project · AI/ML & Financial Data Analytics
+            End-to-end ML pipeline, dataset profile, and downloadable project report template.
           </p>
         </div>
 
         <button
           type="button"
-          onClick={handleDownloadSynopsis}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          onClick={handleDownloadPdf}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-md hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" />
-          <span>Download Synopsis (.txt)</span>
+          <span>Download Report (.pdf)</span>
         </button>
       </div>
+
+      {/* Optional Project Report Metadata Form */}
+      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="border-b border-slate-100 pb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              AI-POWERED CREDIT RISK & LOAN DELINQUENCY PREDICTION SYSTEM
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Optional metadata fields included when exporting the PDF report
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+          <div>
+            <label htmlFor="rep-student" className="block font-medium text-slate-700 mb-1">
+              Student Name
+            </label>
+            <input
+              id="rep-student"
+              type="text"
+              placeholder="e.g. Student Name"
+              value={studentName}
+              onChange={(e) => setStudentName(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="rep-roll" className="block font-medium text-slate-700 mb-1">
+              Roll Number
+            </label>
+            <input
+              id="rep-roll"
+              type="text"
+              placeholder="e.g. Roll No."
+              value={rollNo}
+              onChange={(e) => setRollNo(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="rep-dept" className="block font-medium text-slate-700 mb-1">
+              Department
+            </label>
+            <input
+              id="rep-dept"
+              type="text"
+              placeholder="Department of CSE"
+              value={departmentName}
+              onChange={(e) => setDepartmentName(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="rep-inst" className="block font-medium text-slate-700 mb-1">
+              Institution / University
+            </label>
+            <input
+              id="rep-inst"
+              type="text"
+              placeholder="Institution / University"
+              value={institutionName}
+              onChange={(e) => setInstitutionName(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="rep-coord" className="block font-medium text-slate-700 mb-1">
+              Faculty Coordinator
+            </label>
+            <input
+              id="rep-coord"
+              type="text"
+              placeholder="Coordinator Name"
+              value={coordinatorName}
+              onChange={(e) => setCoordinatorName(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="rep-sup" className="block font-medium text-slate-700 mb-1">
+              Project Supervisor
+            </label>
+            <input
+              id="rep-sup"
+              type="text"
+              placeholder="Supervisor Name"
+              value={supervisorName}
+              onChange={(e) => setSupervisorName(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="rep-desig" className="block font-medium text-slate-700 mb-1">
+              Designation
+            </label>
+            <input
+              id="rep-desig"
+              type="text"
+              placeholder="Assistant Professor"
+              value={coordinatorDesignation}
+              onChange={(e) => setCoordinatorDesignation(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="rep-date" className="block font-medium text-slate-700 mb-1">
+              Month & Year
+            </label>
+            <input
+              id="rep-date"
+              type="text"
+              value={reportMonthYear}
+              onChange={(e) => setReportMonthYear(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            />
+          </div>
+        </div>
+      </section>
 
       {/* Academic Abstract & Dataset Profile */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -127,7 +240,7 @@ Financial institutions and everyday borrowers lack transparent tools that both p
             Problem Statement & Objectives
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Lenders face high default losses from manual credit screening, while borrowers rarely understand why an application is rejected or how to qualify. CrediRisk solves both sides: it benchmarks supervised ML classifiers for delinquency risk and gives borrowers a transparent, step-by-step approval and debt-clearance roadmap.
+            Lenders face high default losses from manual credit screening, while borrowers rarely understand why an application is rejected or how to qualify. This system solves both sides: it benchmarks supervised ML classifiers for delinquency risk and gives borrowers a transparent, step-by-step approval and debt-clearance roadmap.
           </p>
           <ul className="space-y-1 text-xs text-slate-700 list-disc pl-4">
             <li>Automated EDA, median imputation, and Z-score feature scaling</li>
