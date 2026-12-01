@@ -15,11 +15,13 @@ import { PortfolioView } from "./components/PortfolioView";
 import { RiskDashboard } from "./components/RiskDashboard";
 import { EvaluationView } from "./components/EvaluationView";
 import { ArchitectureView } from "./components/ArchitectureView";
+import { BankMatcherView } from "./components/BankMatcherView";
 
-type ActiveTab = "checker" | "clearance" | "portfolio" | "analytics";
+type ActiveTab = "checker" | "matcher" | "clearance" | "portfolio" | "analytics";
 
 const NAV_LINKS: Array<{ id: ActiveTab; label: string }> = [
   { id: "checker", label: "Check Loan" },
+  { id: "matcher", label: "Smart Bank Loan Matcher" },
   { id: "clearance", label: "Clearance Guide" },
   { id: "portfolio", label: "Portfolio Screener" },
   { id: "analytics", label: "ML Analytics" },
@@ -108,7 +110,7 @@ export default function App() {
             CrediRisk
           </button>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
+          <nav className="hidden md:flex items-center gap-5 lg:gap-6 text-sm font-medium">
             {NAV_LINKS.map((link) => {
               const isActive = activeTab === link.id;
               return (
@@ -173,6 +175,14 @@ export default function App() {
               setActiveTab("clearance");
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
+          />
+        )}
+
+        {activeTab === "matcher" && (
+          <BankMatcherView
+            suite={suite}
+            modelType={modelType}
+            onModelTypeChange={setModelType}
           />
         )}
 

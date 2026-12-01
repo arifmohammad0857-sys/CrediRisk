@@ -1,14 +1,37 @@
 import "dotenv/config";
+import crypto from "crypto";
 import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
+import type { LoanCategory } from "./shared/bankMatcherTypes";
+import {
+  getBankProfileById,
+  getComparisonResultById,
+  getDb,
+  listBankProfiles,
+  saveComparisonResult,
+} from "./server/bankMatcher/bank_profiles";
+import { validateBankMatcherPayload } from "./server/bankMatcher/bank_data_validator";
+import { evaluateBankProduct } from "./server/bankMatcher/bank_matcher";
+import { compareAllBanks } from "./server/bankMatcher/bank_comparison";
+import { generateSmartRecommendations } from "./server/bankMatcher/loan_recommendation";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
+
+// Initialize SQLite schema & sample bank catalog
+getDb();
+
+const VALID_LOAN_CATEGORIES: LoanCategory[] = [
+  "Personal Loan",
+  "Education Loan",
+  "Home Loan",
+  "Vehicle Loan",
+];
 
 interface RiskBriefRequest {
   applicant: {
@@ -129,6 +152,191 @@ Provide clear, plain-language institutional guidance grounded strictly in these 
     const message = err instanceof Error ? err.message : "Failed to generate AI risk brief.";
     console.error("Gemini risk-brief error:", err);
     return res.status(502).json({ error: message });
+  }
+});
+
+// ==================== SMART BANK LOAN MATCHER API ====================
+
+app.get("/api/bank-matcher/banks", (req, res) => {
+  try {
+    const categoryParam =
+      typeof req.query.category === "string" ? req.query.category.trim() : "";
+    if (
+      categoryParam &&
+      !VALID_LOAN_CATEGORIES.includes(categoryParam as LoanCategory)
+    ) {
+      return res.status(400).json({
+        error: `Invalid category filter. Expected one of: ${VALID_LOAN_CATEGORIES.join(", ")}.`,
+      });
+    }
+    const banks = listBankProfiles(
+      categoryParam ? (categoryParam as LoanCategory) : undefined
+    );
+    return res.json({
+      count: banks.length,
+      dataNotice:
+        "Catalog uses clearly labeled sample bank criteria for development unless marked verified.",
+      banks,
+    });
+  } catch (err) {
+    console.error("Error listing bank profiles:", err);
+    return res.status(500).json({ error: "Unable to load bank catalog." });
+  }
+});
+
+app.get("/api/bank-matcher/banks/:bankId", (req, res) => {
+  try {
+    const bankId = String(req.params.bankId || "").trim().toLowerCase();
+    if (!bankId || !/^[a-z0-9-]+$/.test(bankId)) {
+      return res.status(400).json({ error: "Invalid bank ID format." });
+    }
+    const bank = getBankProfileById(bankId);
+    if (!bank) {
+      return res.status(404).json({ error: "Bank profile not found." });
+    }
+    return res.json({ bank });
+  } catch (err) {
+    console.error("Error reading bank profile:", err);
+    return res.status(500).json({ error: "Unable to retrieve bank profile." });
+  }
+});
+
+app.post("/api/bank-matcher/check", (req, res) => {
+  try {
+    const validation = validateBankMatcherPayload(req.body, true);
+    if (!validation.valid || !validation.sanitizedInput) {
+      return res.status(400).json({
+        error: validation.errors.join(" "),
+        errors: validation.errors,
+      });
+    }
+
+    const input = validation.sanitizedInput;
+    const bank = getBankProfileById(input.selectedBankId!);
+    if (!bank) {
+      return res.status(404).json({
+        error: `Selected bank "${input.selectedBankId}" was not found in the catalog.`,
+      });
+    }
+
+    const product = bank.products.find(
+      (p) => p.loanCategory === input.loanCategory
+    );
+    if (!product) {
+      return res.status(404).json({
+        error: `${bank.bankName} does not have a ${input.loanCategory} product in the catalog.`,
+      });
+    }
+
+    const mlAssessment = validation.mlAssessment ?? null;
+    const result = evaluateBankProduct(bank, product, input, mlAssessment);
+    const recommendations = generateSmartRecommendations(
+      input,
+      [result],
+      mlAssessment
+    );
+
+    const resultId = `BM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const checkedAt = new Date().toISOString();
+
+    saveComparisonResult({
+      resultId,
+      mode: "individual",
+      loanCategory: input.loanCategory,
+      requestedAmount: input.requestedLoanAmount,
+      preferredTenureMonths: input.preferredTenureMonths,
+      selectedBankId: bank.bankId,
+      mlRiskTier: mlAssessment?.riskTier ?? null,
+      mlProbabilityPct: mlAssessment?.probabilityPct ?? null,
+      createdAt: checkedAt,
+      summary: {
+        results: [result],
+        recommendations,
+      },
+    });
+
+    return res.json({
+      resultId,
+      mode: "individual",
+      checkedAt,
+      result,
+      recommendations,
+      mlAssessment,
+    });
+  } catch (err) {
+    console.error("Error evaluating individual bank check:", err);
+    return res.status(500).json({ error: "Failed to evaluate bank eligibility." });
+  }
+});
+
+app.post("/api/bank-matcher/compare", (req, res) => {
+  try {
+    const validation = validateBankMatcherPayload(req.body, false);
+    if (!validation.valid || !validation.sanitizedInput) {
+      return res.status(400).json({
+        error: validation.errors.join(" "),
+        errors: validation.errors,
+      });
+    }
+
+    const input = validation.sanitizedInput;
+    const mlAssessment = validation.mlAssessment ?? null;
+    const banks = listBankProfiles(input.loanCategory);
+    const results = compareAllBanks(banks, input, mlAssessment);
+    const recommendations = generateSmartRecommendations(
+      input,
+      results,
+      mlAssessment
+    );
+
+    const resultId = `BM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const checkedAt = new Date().toISOString();
+
+    saveComparisonResult({
+      resultId,
+      mode: "compare_all",
+      loanCategory: input.loanCategory,
+      requestedAmount: input.requestedLoanAmount,
+      preferredTenureMonths: input.preferredTenureMonths,
+      selectedBankId: null,
+      mlRiskTier: mlAssessment?.riskTier ?? null,
+      mlProbabilityPct: mlAssessment?.probabilityPct ?? null,
+      createdAt: checkedAt,
+      summary: {
+        results,
+        recommendations,
+      },
+    });
+
+    return res.json({
+      resultId,
+      mode: "compare_all",
+      checkedAt,
+      loanCategory: input.loanCategory,
+      results,
+      recommendations,
+      mlAssessment,
+    });
+  } catch (err) {
+    console.error("Error comparing banks:", err);
+    return res.status(500).json({ error: "Failed to compare banks." });
+  }
+});
+
+app.get("/api/bank-matcher/results/:id", (req, res) => {
+  try {
+    const resultId = String(req.params.id || "").trim().toUpperCase();
+    if (!resultId || !/^BM-[A-Z0-9-]+$/.test(resultId)) {
+      return res.status(400).json({ error: "Invalid result ID format." });
+    }
+    const record = getComparisonResultById(resultId);
+    if (!record) {
+      return res.status(404).json({ error: "Comparison result not found." });
+    }
+    return res.json(record);
+  } catch (err) {
+    console.error("Error retrieving comparison result:", err);
+    return res.status(500).json({ error: "Unable to load saved result." });
   }
 });
 
